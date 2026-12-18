@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Hanken+Grotesk:wght@300;400;500&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"><title>Rockets | Dumper Space Research Organisation</title></head>
 <body data-page="rocket"><div id="view"></div><div id="cd"></div><div id="fade"></div>
-<aside class="pnl" id="setup"><h1>Rockets</h1><p class="s">Choose a rocket, choose a world, and fly there.</p>
+<aside class="pnl" id="setup"><h1>Rockets</h1><p class="s">Choose a launch vehicle and experience a physics-based ascent from Earth.</p>
 <div class="tabs"><button class="on" id="t1">Existing rockets</button><button id="t2">Build your own</button></div>
 <div id="ex"></div>
 <div id="cu" hidden>
@@ -18,7 +18,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script src="site.js"></script>
 <script>
 (function(){
-var DSRO='DUMPER SPACE RESEARCH ORGANISATION',WH=0xf2f2f2,BK=0x15161b,OR=0xd9692a,BL=0x3f6df2,SV=0xb7bdc9;
+var DSRO='DUMPER SPACE RESEARCH ORGANIZATION',WH=0xf2f2f2,BK=0x15161b,OR=0xd9692a,BL=0x3f6df2,SV=0xb7bdc9;
 var PRE=[
 {id:'saturn5',nm:'Saturn V',sub:'111 m, three stages. Flew the Apollo missions.',L:30,r:1.5,seg:[[WH,.4],[BK,.05],[WH,.3],[BK,.05],[WH,.2]],nose:'cone',fins:4,bo:0,tx:'SATURN V',tc:'#15161b'},
 {id:'falcon9',nm:'Falcon 9',sub:'70 m, two stages. The first stage lands and flies again.',L:24,r:1,seg:[[WH,.62],[BK,.06],[WH,.32]],nose:'ogive',fins:4,bo:0,tx:'FALCON 9',tc:'#15161b'},
@@ -109,55 +109,65 @@ function rebuild(){if(custom)setRocket(customSpec())}
 function tab(c){custom=c;$('#t1').classList.toggle('on',!c);$('#t2').classList.toggle('on',c);ex.hidden=c;$('#cu').hidden=!c;if(c)setRocket(customSpec());else{var on=ex.querySelector('.on');var i=[].indexOf.call(ex.children,on);setRocket(PRE[i<0?0:i])}}
 $('#t1').onclick=function(){tab(false)};$('#t2').onclick=function(){tab(true)};
 
-/* flight */
-var T=0,sep=false,spent=[],UP=new THREE.Vector3(0,1,0),ph=0,th=Math.PI/2;
-function ease(u){return u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2}
-function asc(u){return new THREE.Vector3(1100*Math.pow(u,3.6),2600*Math.pow(u,2.1),0)}
-function setPhase(a){if(ph!==a){ph=a}}
-var names=['Countdown','Ignition','Liftoff','Booster separation','Main engine cutoff','Transfer burn','Coasting','Orbit insertion','In orbit'];
-function show(){$('#ph').textContent=names[Math.min(ph,8)]}
-function launch(){state='fly';T=0;sep=false;ph=0;fls.forEach(function(f){f.visible=true});$('#setup').hidden=true;$('#tele').hidden=false;mkPlanet(dest);$('#l1').textContent='Altitude'}
-function swap(){env.forEach(function(o){o.visible=false});sc.fog=null;R.setClearColor(0x000000);sm.opacity=1;pg3.visible=true;spent.forEach(function(b){sc.remove(b)});spent=[];rk.scale.setScalar(.45);rk.position.set(0,0,0);fls.forEach(function(f){f.visible=true});$('#l1').textContent='Journey'}
-function reset(){state='prev';env.forEach(function(o){o.visible=true});sc.fog=new THREE.Fog(0x0b1226,300,2600);BG.set(0x0b1226);R.setClearColor(BG);sm.opacity=.5;earth.material.opacity=0;eatm.material.uniforms.k.value=0;ground.material.opacity=1;if(pg3)pg3.visible=false;$('#setup').hidden=false;$('#tele').hidden=true;$('#info').hidden=true;$('#cd').textContent='';spent.forEach(function(b){sc.remove(b)});spent=[];setRocket(custom?customSpec():cur);rk.scale.setScalar(1)}
-$('#go').onclick=launch;
-function info(){var p=dest,d=D[p.k],h='<h2>'+p.n+'</h2><p>'+p.t+'</p><div class="kv">'+[['Gravity',d[0]],['Temperature',d[1]],['Day length',d[2]],['Radius',d[3]],['Distance from Sun',p.d],['One year',p.y],['Moons',p.m],['Atmosphere',d[4]]].map(function(r){return'<div><b>'+r[1]+'</b><span>'+r[0]+'</span></div>'}).join('')+'</div><h3>About this world</h3>'+p.a.map(function(t){return'<p>'+t+'</p>'}).join('')+'<h3>Getting there for real</h3><p>'+d[5]+'. Your flight was compressed into under a minute.</p><p>'+p.r+'</p><h3>The question we keep returning to</h3><p>'+p.q+'</p><a class="btn" href="planet.html?p='+p.k+'">Open the full page</a><br><button class="ag" id="ag">Fly again</button>';
- var e=$('#info');e.innerHTML=h;e.hidden=false;$('#ag').onclick=reset}
-
-var clk=new THREE.Clock(),camT=new THREE.Vector3(),look=new THREE.Vector3(),tmp=new THREE.Vector3(),shown=false,lastCd='';
+/* Earth ascent: planar point-mass dynamics, SI units; rendered scale is illustrative. */
+var MU=3.986004418e14,RE=6371000,G0=9.80665,UNIT=3000/RE,UP=new THREE.Vector3(0,1,0),clk=new THREE.Clock(),look=new THREE.Vector3(),camT=new THREE.Vector3(),flight=null,spent=[],count=0,rate=8,mode='chase',lastPhase='',accum=0;
+var models={
+saturn5:{mass:2850000,area:80,stages:[[2100000,130000,34500000,263],[440000,40000,5100000,421],[100000,15000,1000000,421]]},
+falcon9:{mass:535000,area:11,stages:[[395000,25000,7600000,300],[105000,4000,981000,348]]},
+sls:{mass:2600000,area:90,stages:[[1450000,180000,39000000,280],[850000,90000,8000000,400],[27000,5000,110000,450]]},
+lvm3:{mass:630000,area:20,stages:[[390000,65000,9800000,270],[115000,18000,1600000,310],[28000,5000,200000,443]]}
+};
+function model(){if(!custom)return models[cur.id];var m=400000*Math.pow(cur.r/1.2,2)*(cur.L/26)*(1+cur.bo*.25);return {mass:m,area:Math.PI*cur.r*cur.r*3,stages:[[m*.70,m*.055,m*G0*1.55,300],[m*.19,m*.015,m*G0*.20,350]]}}
+function makeFlight(){var m=model();return {t:0,r:RE,theta:0,vr:0,vt:0,m:m.mass,j:0,fuel:m.stages[0][0],model:m,q:0,a:0,pitch:0,throttle:0,done:false,status:'Liftoff',maxq:0}}
+function step(f,dt){if(f.done)return;var h=Math.max(0,f.r-RE),v=Math.hypot(f.vr,f.vt),st=f.model.stages[f.j],grav=MU/(f.r*f.r),rho=1.225*Math.exp(-h/8500);f.q=.5*rho*v*v;f.maxq=Math.max(f.maxq,f.q);
+var thrust=st?st[2]:0,isp=st?st[3]:1,angle=Math.PI/3*Math.pow(Math.min(1,Math.max(0,(f.t-12)/130)),1.1);
+if(f.j>0&&st){var target=Math.max(-200,Math.min(800,(190000-h)/90));var ar=grav-f.vt*f.vt/f.r+(target-f.vr)/20;angle=Math.acos(Math.max(-.5,Math.min(.96,ar/(thrust/f.m))))}
+if(f.q>35000&&f.j===0)thrust*=Math.max(.7,35000/f.q);if(st)thrust=Math.min(thrust,f.fuel*isp*G0/dt);
+var dm=thrust/(isp*G0)*dt;f.m-=dm;f.fuel-=dm;var drag=f.q*f.model.area*.35,den=Math.max(1,v);
+f.vr+=(thrust*Math.cos(angle)/f.m-grav+f.vt*f.vt/f.r-drag*f.vr/den/f.m)*dt;
+f.vt+=(thrust*Math.sin(angle)/f.m-f.vr*f.vt/f.r-drag*f.vt/den/f.m)*dt;
+f.r+=f.vr*dt;f.theta+=f.vt/f.r*dt;f.t+=dt;f.pitch=angle;f.a=thrust/f.m/G0;f.throttle=st?thrust/st[2]:0;
+f.status=f.t<15?'Liftoff':h<100000?(f.q>25000?'High dynamic pressure':'Atmospheric ascent'):(st?'Upper-stage burn':'Ballistic coast');
+if(st&&f.fuel<.01){f.m-=st[1];f.j++;f.fuel=f.model.stages[f.j]?f.model.stages[f.j][0]:0;f.status='Stage '+f.j+' cutoff';separate()}
+var energy=(f.vr*f.vr+f.vt*f.vt)/2-MU/f.r,angmom=f.r*f.vt,e=Math.sqrt(Math.max(0,1+2*energy*angmom*angmom/(MU*MU)));f.peri=angmom*angmom/(MU*(1+e))-RE;
+if(f.peri>120000&&h>130000&&energy<0){f.done=true;f.status='Stable orbit achieved';f.throttle=0}
+else if(f.r<RE-1||f.t>1800||f.m<=0){f.done=true;f.status='Suborbital flight ended';f.throttle=0;f.r=Math.max(RE,f.r)}
+else if(!f.model.stages[f.j]&&f.vr<0&&f.peri<120000&&h<100000){f.done=true;f.status='Suborbital trajectory';f.throttle=0}
+}
+function separate(){if(!rk)return;var b=rk.userData.bo.shift();if(b){sc.attach(b);spent.push({mesh:b,v:new THREE.Vector3(-3,-5,2)});return}
+var stage=new THREE.Group(),h=cur.L*.30,r=cur.r;var m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,32),mat(0xd3d7dc));m.position.y=h/2;stage.add(m);stage.position.copy(rk.position);stage.quaternion.copy(rk.quaternion);stage.scale.copy(rk.scale);sc.add(stage);spent.push({mesh:stage,v:new THREE.Vector3(-2,-4,1)});rk.scale.multiplyScalar(.78)}
+/* High-detail surface features and actual globe texture, with procedural fallback. */
+var loader=new THREE.TextureLoader();loader.setCrossOrigin('anonymous');loader.load('https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg',function(t){t.encoding=THREE.sRGBEncoding;t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());earth.material.map=t;earth.material.needsUpdate=true},undefined,function(){});
+earth.rotation.y=1.3;
+var cloud=new THREE.Mesh(new THREE.SphereGeometry(3004,96,64),new THREE.MeshStandardMaterial({transparent:true,opacity:.36,depthWrite:false,roughness:1}));cloud.position.copy(earth.position);cloud.visible=false;sc.add(cloud);loader.load('https://threejs.org/examples/textures/planets/earth_clouds_1024.png',function(t){cloud.material.map=t;cloud.material.alphaMap=t;cloud.material.needsUpdate=true;cloud.visible=state==='fly'},undefined,function(){});
+var railmat=mat(0x777d87);for(var i=0;i<4;i++){var leg=new THREE.Mesh(new THREE.BoxGeometry(.35,44,.35),railmat);leg.position.set(-14+(i%2?1.5:-1.5),22,-3+(i<2?1.5:-1.5));sc.add(leg);env.push(leg)}for(var i=1;i<11;i++){var beam=new THREE.Mesh(new THREE.BoxGeometry(4,.25,4),railmat);beam.position.set(-14,i*4,-3);sc.add(beam);env.push(beam)}
+var oldBuild=build;build=function(s){var g=oldBuild(s);for(var i=1;i<Math.floor(s.L/2);i++){var ring=new THREE.Mesh(new THREE.TorusGeometry(s.r*1.005,.022,6,48),mat(0x9da2aa));ring.rotation.x=Math.PI/2;ring.position.y=i*2;g.add(ring)}for(var i=0;i<4;i++){var a=i*Math.PI/2;var pipe=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,s.L*.48,8),mat(0x7c828c));pipe.position.set(Math.cos(a)*s.r,s.L*.27,Math.sin(a)*s.r);g.add(pipe)}return g};
+var controls=document.createElement('div');controls.id='flight-controls';controls.hidden=true;controls.style.cssText='position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:20;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:95vw;width:max-content;padding:10px;background:#07101ddd;border:1px solid #526781;border-radius:12px;color:white;font:13px Arial';controls.innerHTML='<button id="fcPause">Pause</button><button id="fcRate">8× time</button><button id="fcCam">Camera: chase</button><button id="fcReset">Restart</button>';document.body.appendChild(controls);controls.style.display='none';Array.from(controls.querySelectorAll('button')).forEach(function(b){b.style.cssText='background:#182b43;color:white;border:1px solid #526781;border-radius:7px;padding:9px;cursor:pointer'});
+var extra=document.createElement('div');extra.innerHTML='<span>Flight time / stage</span><b id="ft">0 s</b>';$('#tele').appendChild(extra);var qel=document.createElement('div');qel.innerHTML='<span>Dynamic pressure / thrust g</span><b id="fq">0 kPa</b>';$('#tele').appendChild(qel);
+var notice=document.createElement('p');notice.className='s';notice.textContent='Physics-based Earth ascent. Rocket parameters are approximate; size and time are visually scaled. Destination selection opens a world briefing, not a simulated interplanetary transfer.';$('#setup').appendChild(notice);
+$('#fcPause').onclick=function(){if(rate){rate=0;this.textContent='Resume'}else{rate=8;this.textContent='Pause'}};
+$('#fcRate').onclick=function(){rate=rate===1?8:rate===8?24:1;this.textContent=rate+'× time';$('#fcPause').textContent='Pause'};
+$('#fcCam').onclick=function(){mode=mode==='chase'?'wide':mode==='wide'?'onboard':'chase';this.textContent='Camera: '+mode};
+function launch(){flight=makeFlight();count=3;accum=0;state='fly';rate=8;mode='chase';$('#setup').hidden=true;$('#tele').hidden=false;$('#info').hidden=true;controls.hidden=false;controls.style.display='flex';$('#fcRate').textContent='8× time';$('#fcPause').textContent='Pause';$('#fcCam').textContent='Camera: chase';rk.rotation.set(0,0,0);lastPhase='';}
+function reset(){state='prev';flight=null;spent.forEach(function(b){sc.remove(b.mesh)});spent=[];setRocket(custom?customSpec():cur);rk.scale.setScalar(1);env.forEach(function(o){o.visible=true});earth.material.opacity=0;cloud.visible=false;eatm.material.uniforms.k.value=0;ground.material.opacity=1;sc.fog=new THREE.Fog(0x203b59,300,2600);$('#setup').hidden=false;$('#tele').hidden=true;$('#info').hidden=true;$('#info').innerHTML='';$('#cd').textContent='';controls.style.display='none';fl.intensity=0}
+$('#go').onclick=launch;$('#fcReset').onclick=reset;
+function briefing(f){var p=dest,e=$('#info');e.innerHTML='<h2>'+f.status+'</h2><p>Calculated altitude: '+Math.round((f.r-RE)/1000)+' km. Speed: '+(Math.hypot(f.vr,f.vt)/1000).toFixed(2)+' km/s.</p><p>Peak dynamic pressure: '+(f.maxq/1000).toFixed(1)+' kPa. Estimated periapsis altitude: '+Math.round((f.peri||0)/1000)+' km.</p><h3>Next destination: '+p.n+'</h3><p>'+D[p.k][5]+'. Interplanetary navigation is not modeled in this ascent simulation.</p><a class="btn" href="planet.html?p='+p.k+'">Explore '+p.n+'</a><br><button class="ag" id="ag">Fly again</button>';e.hidden=false;$('#ag').onclick=reset}
 setRocket(PRE[0]);cam.position.set(30,16,50);
-function frame(){requestAnimationFrame(frame);var dt=Math.min(clk.getDelta(),.05),pos=new THREE.Vector3(),u,dir;
- if(state==='prev'){rk.rotation.y+=dt*.3;var L=cur.L;camT.set(L*1.1,L*.55,L*1.6);cam.position.lerp(camT,.05);look.set(0,L*.48,0);cam.lookAt(look);fls.forEach(function(f){f.visible=false});fl.intensity=0;pstep(dt);R.render(sc,cam);return}
- T+=dt;pstep(dt);var ign=T<3.2?0:Math.min(1,(T-3.2)/1.2);
- if(T<24||(T>27&&T<36)){}else ign=T<24?ign:0;
- if(T<5){ph=T<3.2?0:1;$('#cd').textContent=T<3.2?String(Math.max(1,Math.ceil(3.2-T))):(T<4.4?'':'Liftoff');if(T>4.4)$('#cd').style.opacity=1}else $('#cd').textContent='';
- /* ascent */
- if(T<26){u=T<5?0:Math.min(1,(T-5)/19);pos.copy(asc(u));dir=asc(Math.min(1,u+.01)).sub(asc(u));if(u<.02)dir.set(0,1,0);dir.normalize();rk.position.copy(pos);rk.quaternion.setFromUnitVectors(UP,dir);
-  if(T>=5)ph=u<.45?2:(u<.8?3:4);if(T>14&&!sep){sep=true;rk.userData.bo.forEach(function(b){sc.attach(b);b.userData.v=new THREE.Vector3(b.position.x-rk.position.x,0,b.position.z-rk.position.z).normalize().multiplyScalar(14).add(new THREE.Vector3(0,-4,0));spent.push(b)})}
-  spent.forEach(function(b){b.position.addScaledVector(b.userData.v,dt);b.userData.v.y-=9*dt;b.rotation.x+=dt*.5});
-  var k=Math.min(1,u/.6),bgc=BG.clone().lerp(new THREE.Color(0x000000),k);R.setClearColor(bgc);if(sc.fog){sc.fog.color.copy(bgc);sc.fog.near=300+u*20000;sc.fog.far=2600+u*60000}
-  sm.opacity=.5+.5*k;var ea=Math.min(1,Math.max(0,(pos.y-150)/500));ground.material.opacity=1-ea;earth.material.opacity=ea;eatm.material.uniforms.k.value=ea;
-  if(T<5){camT.set(46-T*1.5,9,72-T*2);look.set(0,18+T*2,0)}else{camT.set(pos.x-40-u*150,pos.y*.0+10+u*120+pos.y*.12,100+u*330);look.copy(pos).add(tmp.set(0,u*20,0))}
-  cam.position.lerp(camT,T<5?1:.05);if(T>=3.2&&T<9)cam.position.x+=(Math.random()-.5)*.5*(T<5?1:.5),cam.position.y+=(Math.random()-.5)*.4;cam.lookAt(look);
-  var noz=rk.localToWorld(new THREE.Vector3(0,-cur.r*1.1,0));if(ign>0){emit(noz,T<7,T<12?22:7)}
-  fl.position.copy(noz);fl.intensity=ign*(6+Math.random()*3);
-  if(T>=22)ph=4;
-  $('#v1').textContent=Math.round(400*Math.pow(u,1.4))+' km';$('#v2').textContent=(7.8*Math.pow(u,1.2)).toFixed(1)+' km/s';
-  if(T>=25.2){$('#fade').textContent='Transfer to '+dest.n;$('#fade').style.opacity=1;ph=5}
- }
- if(T>=26&&!shown){shown=true;swap();camT.set(12,4,34);cam.position.copy(camT);look.set(0,0,-40)}
- if(T>=26){ign=T<42?Math.min(1,Math.max(0,1-(T-33)/4)):0;var c=pg3.position;pg3.userData.m.rotation.y+=dt*.05;
-  if(T>=26.4)$('#fade').style.opacity=0;
-  if(T<42){u=Math.max(0,Math.min(1,(T-27)/15));var z=-(900-5*Rp)*ease(u);rk.position.set(0,0,z);rk.quaternion.slerp(new THREE.Quaternion().setFromUnitVectors(UP,new THREE.Vector3(0,0,-1)),.08);
-   camT.set(rk.position.x+10,4,rk.position.z+32);look.set(0,0,Math.min(rk.position.z-60,c.z+Rp*3));cam.position.lerp(camT,.06);cam.lookAt(look);ph=u<.7?5:6;
-   $('#v1').textContent=Math.round(ease(u)*100)+'%';$('#v2').textContent=(11+20*Math.sin(Math.PI*u)).toFixed(1)+' km/s'}
-  else{var v=Math.min(1,(T-42)/9),sv=ease(v),rr=5*Rp-2.6*Rp*sv;th=Math.PI/2+(T-42)*.32;
-   var np=new THREE.Vector3(c.x+rr*Math.cos(th),0,c.z+rr*Math.sin(th));rk.position.lerp(np,.2);rk.quaternion.slerp(new THREE.Quaternion().setFromUnitVectors(UP,new THREE.Vector3(-Math.sin(th),0,Math.cos(th))),.06);
-   camT.set(c.x-Rp*1.2,Rp*.7,c.z+Rp*6.8);cam.position.lerp(camT,.03);look.set(c.x-Rp*.5,0,c.z);cam.lookAt(look);ph=v<1?7:8;
-   $('#v1').textContent='100%';$('#v2').textContent=(31-23*sv).toFixed(1)+' km/s';if(T>47&&!$('#info').innerHTML)info();if(T>47&&$('#info').hidden&&!$('#info').innerHTML)info()}
-  fl.intensity=0;if(ign>0){var nz=rk.localToWorld(new THREE.Vector3(0,-cur.r*1.1,0));fl.position.copy(nz);fl.intensity=ign*3}}
- fls.forEach(function(f){var s=ign*(.85+Math.random()*.3);f.scale.set(Math.max(.01,s),Math.max(.01,s*(1+.25*Math.random())),Math.max(.01,s))});
- show();R.render(sc,cam)}
-var _reset=reset;reset=function(){_reset();shown=false;$('#info').innerHTML='';$('#fade').style.opacity=0};
+function frame(){requestAnimationFrame(frame);var dt=Math.min(clk.getDelta(),.05);pstep(dt);
+if(state==='prev'){R.setClearColor(0x203b59);rk.rotation.y+=dt*.3;camT.set(cur.L*1.1,cur.L*.55,cur.L*1.6);cam.position.lerp(camT,.06);cam.lookAt(0,cur.L*.48,0);fls.forEach(function(f){f.visible=false});R.render(sc,cam);return}
+var f=flight;if(count>0){if(rate)count-=dt;$('#cd').textContent=count>0?Math.ceil(count):'';$('#ph').textContent='Countdown';cam.lookAt(0,cur.L*.5,0);R.render(sc,cam);return}
+if(!f.done){accum+=dt*rate;while(accum>=.1){step(f,.1);accum-=.1;if(f.done){accum=0;break}}}
+var h=Math.max(0,f.r-RE),space=Math.max(0,Math.min(1,(h-10000)/90000)),local=Math.max(0,Math.min(1,h/20000)),visualScale=1-.955*local;
+var radial=new THREE.Vector3(Math.sin(f.theta),Math.cos(f.theta),0),tangent=new THREE.Vector3(Math.cos(f.theta),-Math.sin(f.theta),0);
+var pos=radial.clone().multiplyScalar(f.r*UNIT).add(new THREE.Vector3(0,-3001,0));pos.y+=(1-local)*h*.008;rk.position.copy(pos);rk.scale.setScalar(visualScale*Math.pow(.76,Math.min(f.j,f.model.stages.length-1)));
+var dir=radial.clone().multiplyScalar(Math.cos(f.pitch)).addScaledVector(tangent,Math.sin(f.pitch));rk.quaternion.setFromUnitVectors(UP,dir.normalize());
+var sky=new THREE.Color(0x427eaf).lerp(new THREE.Color(0x010207),space);R.setClearColor(sky);sm.opacity=space;sc.fog=space>.9?null:new THREE.Fog(sky,100+space*3000,1800+space*15000);earth.material.opacity=Math.min(1,h/10000);eatm.material.uniforms.k.value=space*.75;ground.material.opacity=1-local;ground.visible=local<.99;pad.visible=tw.visible=local<.99;env.slice(5).forEach(function(o){o.visible=local<.99});cloud.visible=!!cloud.material.map&&space>.4;cloud.rotation.y+=dt*.002;
+var size=cur.L*rk.scale.x,dist=mode==='wide'?Math.max(120,300*space):mode==='onboard'?size*.65:size*2.8+8;
+camT.copy(pos).addScaledVector(radial,mode==='wide'?dist*.45:size*.6).addScaledVector(tangent,mode==='onboard'?0:-dist*.55).add(new THREE.Vector3(0,0,dist));look.copy(pos).addScaledVector(dir,mode==='onboard'?size*4:size*.45);cam.position.lerp(camT,.12);cam.up.copy(radial);cam.lookAt(look);
+var ign=f.throttle;fls.forEach(function(flame){flame.visible=ign>.01;var s=ign*(.85+Math.random()*.3);flame.scale.set(Math.max(.01,s*(1+space*.6)),Math.max(.01,s*(1+space*.8)),Math.max(.01,s*(1+space*.6)))});
+var noz=rk.localToWorld(new THREE.Vector3(0,-cur.r,0));if(ign&&rate&&h<18000)emit(noz,h<200,Math.round(8*ign));fl.position.copy(noz);fl.intensity=ign*8;
+spent.forEach(function(b){b.mesh.position.addScaledVector(b.v,dt*(rate?1:0));b.mesh.rotation.z+=dt*.3*(rate?1:0)});
+$('#ph').textContent=f.status;$('#v1').textContent=(h/1000).toFixed(1)+' km';$('#v2').textContent=(Math.hypot(f.vr,f.vt)/1000).toFixed(2)+' km/s';$('#ft').textContent=Math.floor(f.t)+' s / '+Math.min(f.j+1,f.model.stages.length);$('#fq').textContent=(f.q/1000).toFixed(1)+' kPa / '+f.a.toFixed(1)+' g';
+if(f.done&&$('#info').hidden)briefing(f);R.render(sc,cam)}
 frame();
-})();
-</script></body></html>
+})();</script></body></html>
